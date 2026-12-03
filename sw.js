@@ -1,4 +1,4 @@
-const CACHE_VERSION = 'pazuju-shell-v12';
+const CACHE_VERSION = 'pazuju-shell-v13';
 
 const SHELL_ASSETS = [
   '/',

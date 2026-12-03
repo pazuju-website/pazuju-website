@@ -837,14 +837,34 @@ function showError(message) {
   gameArea.classList.remove("active");
 }
 
+// Plain fetch() has no built-in timeout - on a stalled connection (not a
+// clean failure, just no response ever arriving) it can hang indefinitely,
+// which would leave the page stuck with no error and no size cards. Aborting
+// after FETCH_TIMEOUT_MS turns that into a normal rejection that the existing
+// showError() handling already surfaces to the player.
+const FETCH_TIMEOUT_MS = 15000;
+
+async function fetchWithTimeout(url) {
+  const controller = new AbortController();
+  const timer = setTimeout(() => controller.abort(), FETCH_TIMEOUT_MS);
+  try {
+    return await fetch(url, { signal: controller.signal });
+  } catch (err) {
+    if (err.name === "AbortError") throw new Error(`Timed out loading ${url} - check your connection and try reloading.`);
+    throw err;
+  } finally {
+    clearTimeout(timer);
+  }
+}
+
 async function fetchManifest() {
-  const res = await fetch("puzzles/manifest.json");
+  const res = await fetchWithTimeout("puzzles/manifest.json");
   if (!res.ok) throw new Error(`Could not load puzzles/manifest.json (${res.status})`);
   return res.json();
 }
 
 async function fetchPuzzle(date, sizeInfo) {
-  const res = await fetch(`puzzles/${date}/${sizeInfo.file}`);
+  const res = await fetchWithTimeout(`puzzles/${date}/${sizeInfo.file}`);
   if (!res.ok) throw new Error(`Could not load puzzles/${date}/${sizeInfo.file} (${res.status})`);
   const xmlText = await res.text();
   return parsePazujuXML(xmlText, `${date}:${sizeInfo.key}`);

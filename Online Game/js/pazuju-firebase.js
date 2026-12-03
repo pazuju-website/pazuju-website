@@ -19,20 +19,40 @@ const firestoreDb = firebase.firestore();
 const PazujuFirebase = (() => {
   let currentUser = null;
   let resolveReady;
+  let readySettled = false;
   // Resolves once anonymous sign-in completes, so callers just
   // `await PazujuFirebase.ready` instead of threading auth-state checks
-  // through every call site.
+  // through every call site. play.html's own init() awaits this indirectly
+  // (via isRegistered()) before it ever fetches/renders the day's puzzles -
+  // so if sign-in never settles this, the whole page hangs with no error and
+  // no size cards, not just the Firebase-backed features. Falls back to an
+  // offline sentinel user after a timeout, or immediately if sign-in
+  // rejects, so a flaky connection or an unreachable Firebase can only cost
+  // cloud sync for that session, never block the page from loading at all.
   const ready = new Promise((resolve) => { resolveReady = resolve; });
+
+  function settleReady(user) {
+    if (readySettled) return;
+    readySettled = true;
+    resolveReady(user);
+  }
 
   firebase.auth().onAuthStateChanged((user) => {
     if (user && !currentUser) {
       currentUser = user;
-      resolveReady(user);
+      settleReady(user);
     }
   });
   firebase.auth().signInAnonymously().catch((err) => {
     console.error("Pazuju: anonymous sign-in failed", err);
+    settleReady({ uid: null, offline: true });
   });
+  setTimeout(() => {
+    if (!readySettled) {
+      console.error("Pazuju: anonymous sign-in timed out - continuing offline");
+      settleReady({ uid: null, offline: true });
+    }
+  }, 6000);
 
   // Firestore rejects arrays-of-arrays (piece.cells is [[r,c], ...] in the
   // engine's own state shape) - convert to/from {r,c} objects only at this
